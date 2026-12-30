@@ -13,6 +13,9 @@ workflows:
     '.github/workflows/lint.yml':
         - 'actions/checkout@v7.0.1'
         - 'j178/prek-action@v3.0.0'
+    '.github/workflows/macos-installer.yml':
+        - 'actions/checkout@v7.0.1'
+        - 'actions/setup-python@v7.0.0'
     '.github/workflows/mypy.yml':
         - 'actions/checkout@v7.0.1'
         - 'astral-sh/setup-uv@v10.2.0'

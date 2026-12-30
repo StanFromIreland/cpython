@@ -1,0 +1,72 @@
+name: Test macOS installer
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'Mac/BuildScript/**'
+      - '!Mac/BuildScript/**/*.rst'
+      - '.github/workflows/macos-installer.yml'
+  push:
+    branches: [main, '3.*']
+    paths:
+      - 'Mac/BuildScript/**'
+      - '!Mac/BuildScript/**/*.rst'
+      - '.github/workflows/macos-installer.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  macos-installer:
+    name: Build and test universal2 installer
+    runs-on: macos-26
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7.0.0
+        with:
+          python-version: '3'
+
+      - name: Build the installer
+        working-directory: Mac/BuildScript
+        env:
+          BUILDINSTALLER_BUILDPYTHON_MAKE_EXTRAS: -j4
+        run: |
+          # The installer resets PATH. Keep the bootstrap Python for the docs build.
+          export SDK_TOOLS_BIN="$pythonLocation/bin"
+          python3 build-installer.py \
+            --build-dir="$RUNNER_TEMP/installer-build" \
+            --third-party="$RUNNER_TEMP/installer-sources" \
+            --universal-archs=universal2 --dep-target=10.15
+
+      - name: Extract the packaged framework
+        run: |
+          mount="$RUNNER_TEMP/installer-image"
+          mkdir "$mount" "$RUNNER_TEMP/Python.framework"
+          hdiutil attach -readonly -nobrowse -mountpoint "$mount" \
+            "$RUNNER_TEMP/installer-build/diskimage/"*.dmg
+          trap 'hdiutil detach "$mount"' EXIT
+          packages="$mount/Python.mpkg/Contents/Packages"
+          tar -xzf "$packages"/PythonFramework-*.pkg/Contents/Archive.pax.gz \
+            -C "$RUNNER_TEMP/Python.framework"
+
+      - name: Check both architectures and run the packaged Python
+        run: |
+          prefix="$RUNNER_TEMP/Python.framework/Versions/Current"
+          for file in "$prefix/Python" "$prefix/bin/python3" \
+                      "$prefix"/lib/python*/lib-dynload/*.so; do
+            lipo "$file" -verify_arch arm64 x86_64
+          done
+
+          export DYLD_FRAMEWORK_PATH="$RUNNER_TEMP"
+          export DYLD_LIBRARY_PATH="$prefix/lib"
+          cd "$RUNNER_TEMP"
+          "$prefix/bin/python3" -m test.pythoninfo
+          "$prefix/bin/python3" -m test --fast-ci --timeout=900
