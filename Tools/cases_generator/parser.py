@@ -68,7 +68,7 @@ def parse_files(filenames: list[str]) -> list[AstNode]:
         thing_first_token = psr.peek()
         while node := psr.definition():
             assert node is not None
-            result.append(node)  # type: ignore[arg-type]
+            result.append(node)
         if not psr.eof():
             pprint.pprint(result)
             psr.backup()
